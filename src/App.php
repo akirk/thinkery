@@ -24,7 +24,7 @@ class App extends BaseApp {
 			array(
 				'require_login'         => true,
 				'require_capability'    => 'edit_posts',
-				'app_name'              => __( 'Thinkery', 'thinkery' ),
+				'app_name'              => 'Thinkery',
 				'app_name_textdomain'   => 'thinkery',
 				'my_apps'               => true,
 				'show_dark_mode_toggle' => false,
