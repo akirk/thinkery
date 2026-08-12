@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin name: Thinkery
+ * Plugin Name: Thinkery
  * Plugin author: Alex Kirk
  * Plugin URI: https://github.com/akirk/thinkery
  * Version: 0.1
