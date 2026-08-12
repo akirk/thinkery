@@ -1,0 +1,20 @@
+{
+    "name": "akirk/thinkery",
+    "description": "Thinkery - a personal bookmarking and note-taking app powered by WpApp.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "php": ">=7.4",
+        "akirk/wp-app": "^1.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "ThinkeryApp\\": "src/"
+        }
+    },
+    "authors": [
+        {
+            "name": "Alex Kirk"
+        }
+    ]
+}

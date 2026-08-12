@@ -1,17 +1,14 @@
 <?php
 /**
- * Thinkery Frontend
+ * Thinkery frontend integrations that are independent of routing.
+ *
+ * WpApp exclusively owns the /thinkery/ routes and template rendering.
  *
  * @package Thinkery
  */
 
 /**
- * This is the class for the /thinkery/ part of the Thinkery Plugin.
- *
- * @since 0.6
- *
- * @package Thinkery
- * @author Alex Kirk
+ * Non-routing frontend behavior for Thinkery.
  */
 class Thinkery_Frontend {
 	/**
@@ -22,16 +19,9 @@ class Thinkery_Frontend {
 	private $thinkery;
 
 	/**
-	 * Whether an tag is being displayed
+	 * Constructor.
 	 *
-	 * @var string|false
-	 */
-	public $tag = false;
-
-	/**
-	 * Constructor
-	 *
-	 * @param Thinkery $thinkery A reference to the Thinkery object.
+	 * @param Thinkery $thinkery Main plugin instance.
 	 */
 	public function __construct( Thinkery $thinkery ) {
 		$this->thinkery = $thinkery;
@@ -39,22 +29,95 @@ class Thinkery_Frontend {
 	}
 
 	/**
-	 * Register the WordPress hooks
+	 * Register non-routing hooks.
 	 */
 	private function register_hooks() {
-		add_filter( 'pre_get_posts', array( $this, 'thinkery_posts_query' ), 2 );
 		add_filter( 'post_type_link', array( $this, 'thinkery_post_link' ), 10, 4 );
-		add_filter( 'private_title_format', array( $this, 'private_title_format' ) );
-		add_filter( 'template_include', array( $this, 'template_override' ) );
-		add_filter( 'init', array( $this, 'register_thinkery_sidebar' ) );
+		add_action( 'init', array( $this, 'register_thinkery_sidebar' ) );
 		add_action( 'wp_ajax_thinkery_publish', array( $this, 'frontend_publish_post' ) );
-		add_action( 'wp_ajax_trash_thinkery_post', array( $this, 'trash_thinkery_post' ) );
-		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_scripts' ), 99 );
-		add_filter( 'body_class', array( $this, 'add_body_class' ) );
+		add_action( 'wp_ajax_thinkery_load_next_page', array( $this, 'ajax_load_next_page' ) );
 	}
 
 	/**
-	 * Registers the sidebar for the /thinkery page.
+	 * Return the query arguments that may be reused for endless scrolling.
+	 *
+	 * @param array $query_vars Query arguments.
+	 * @return array
+	 */
+	public static function get_minimal_query_vars( array $query_vars ) {
+		$allowed = array( 'post_type', 'post_status', 'posts_per_page', 'order', 'orderby', 'tax_query', 's' );
+		return array_filter( array_intersect_key( $query_vars, array_flip( $allowed ) ) );
+	}
+
+	/**
+	 * Convert a Thing into the shape consumed by the legacy UI.
+	 *
+	 * @param WP_Post $post Thing post.
+	 * @return array
+	 */
+	public static function serialize_thing( WP_Post $post ) {
+		$thing_tags      = get_the_term_list( $post->ID, Thinkery_Things::TAG );
+		$thing_tag_names = wp_get_post_terms( $post->ID, Thinkery_Things::TAG, array( 'fields' => 'names' ) );
+		if ( is_wp_error( $thing_tags ) ) {
+			$thing_tags = '';
+		}
+		if ( is_wp_error( $thing_tag_names ) ) {
+			$thing_tag_names = array();
+		}
+
+		return array(
+			'_id'        => $post->ID,
+			'title'      => get_the_title( $post ),
+			'date'       => get_the_time( 'Y,m,d,H,i,s', $post ),
+			'pinned'     => (bool) get_post_meta( $post->ID, 'pinned', true ),
+			'tags'       => $thing_tags ? $thing_tags : '',
+			'textTags'   => implode( ' ', $thing_tag_names ),
+			'classNames' => array(),
+			'html'       => $post->post_content,
+			'note'       => $post->post_content,
+			'url'        => $post->guid,
+			'permalink'  => $post->guid,
+			'private'    => 'publish' !== $post->post_status,
+			'archived'   => 'trash' === $post->post_status,
+			'canEdit'    => current_user_can( 'edit_post', $post->ID ),
+		);
+	}
+
+	/**
+	 * Load another signed page of the current Things query.
+	 */
+	public function ajax_load_next_page() {
+		if ( ! isset( $_POST['query_vars'], $_POST['qv_sign'], $_POST['page'] ) ) {
+			wp_send_json_error( 'invalid-request', 400 );
+		}
+
+		$query_vars = wp_unslash( $_POST['query_vars'] );
+		$signature  = sanitize_text_field( wp_unslash( $_POST['qv_sign'] ) );
+		if ( ! hash_equals( sha1( wp_salt( 'nonce' ) . $query_vars ), $signature ) ) {
+			wp_send_json_error( 'invalid-signature', 403 );
+		}
+
+		$query_args = json_decode( $query_vars, true );
+		if ( ! is_array( $query_args ) ) {
+			wp_send_json_error( 'invalid-query', 400 );
+		}
+
+		$query_args['paged'] = absint( $_POST['page'] ) + 1;
+		$query               = new WP_Query( $query_args );
+		$things              = array_map( array( __CLASS__, 'serialize_thing' ), $query->posts );
+		wp_reset_postdata();
+
+		wp_send_json_success(
+			array(
+				'things'       => $things,
+				'current_page' => $query_args['paged'],
+				'max_page'     => (int) $query->max_num_pages,
+			)
+		);
+	}
+
+	/**
+	 * Register the legacy widget areas used by the app template.
 	 */
 	public function register_thinkery_sidebar() {
 		register_sidebar(
@@ -80,190 +143,43 @@ class Thinkery_Frontend {
 	}
 
 	/**
-	 * Reference our script for the /thinkery page
-	 */
-	public function enqueue_scripts() {
-		if ( is_user_logged_in() ) {
-			if ( Thinkery::on_frontend() ) {
-				wp_enqueue_script(
-					'thinkery',
-					plugins_url( 'thinkery.js', __FILE__ ),
-					array(
-						'jquery',
-						'jquery.cookie',
-						'jquery.highlight',
-						'jquery.tiptip',
-						'jquery.ui-1.10.0.custom',
-						'jquery.thinkeryAutocompleter',
-					),
-					'1.0',
-					true
-				);
-				wp_enqueue_script( 'jquery.cookie', plugins_url( 'js/jquery.cookie.js', __FILE__ ), array( 'jquery' ) );
-				wp_enqueue_script( 'jquery.highlight', plugins_url( 'js/jquery.highlight.js', __FILE__ ), array( 'jquery' ) );
-				wp_enqueue_script( 'jquery.ui-1.10.0.custom', plugins_url( 'js/jquery.ui-1.10.0.custom.js', __FILE__ ), array( 'jquery' ) );
-				wp_enqueue_script( 'jquery.tiptip', plugins_url( 'js/jquery.tiptip.js', __FILE__ ), array( 'jquery' ) );
-				wp_enqueue_script( 'jquery.thinkeryAutocompleter', plugins_url( 'js/jquery.thinkeryAutocompleter.js', __FILE__ ), array( 'jquery' ) );
-				$variables = array(
-					'ajax_url'    => admin_url( 'admin-ajax.php' ),
-					'spinner_url' => admin_url( 'images/wpspin_light.gif' ),
-					'text_undo'   => __( 'Undo' ),
-				);
-				wp_localize_script( 'thinkery', 'wp_thinkery', $variables );
-				wp_enqueue_style( 'thinkery', plugins_url( 'css/thinkery.css', __FILE__ ) );
-			}
-			wp_enqueue_style( 'thinkery-admin', plugins_url( 'css/thinkery-admin.css', __FILE__ ) );
-		}
-	}
-
-	/**
-	 * Add a CSS class to the body
-	 *
-	 * @param array $classes The existing CSS classes.
-	 * @return array The modified CSS classes.
-	 */
-	public function add_body_class( $classes ) {
-		if ( Thinkery::on_frontend() ) {
-			$classes[] = 'thinkery-page';
-		}
-
-		return $classes;
-	}
-
-	/**
-	 * The Ajax function to be called upon posting from /thinkery
+	 * Create a post from the app's inline editor.
 	 */
 	public function frontend_publish_post() {
-		if ( wp_verify_nonce( $_POST['_wpnonce'], 'thinkery_publish' ) ) {
-			$post_id = wp_insert_post(
-				array(
-					'post_type'    => 'post',
-					'post_title'   => $_POST['title'],
-					'post_content' => $_POST['content'],
-					'post_status'  => $_POST['status'],
-				)
-			);
-			$result  = is_wp_error( $post_id ) ? 'error' : 'success';
-			if ( ! empty( $_SERVER['HTTP_X_REQUESTED_WITH'] ) && strtolower( $_SERVER['HTTP_X_REQUESTED_WITH'] ) === 'xmlhttprequest' ) {
-				echo $result;
-			} else {
-				wp_safe_redirect( $_SERVER['HTTP_REFERER'] );
-				exit;
-			}
+		if ( ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'thinkery_publish' ) ) {
+			wp_die( esc_html__( 'Invalid request.', 'thinkery' ), '', array( 'response' => 403 ) );
 		}
+
+		$post_id = wp_insert_post(
+			array(
+				'post_type'    => 'post',
+				'post_title'   => isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '',
+				'post_content' => isset( $_POST['content'] ) ? wp_kses_post( wp_unslash( $_POST['content'] ) ) : '',
+				'post_status'  => isset( $_POST['status'] ) && 'publish' === $_POST['status'] ? 'publish' : 'private',
+			)
+		);
+		$result = is_wp_error( $post_id ) ? 'error' : 'success';
+
+		if ( ! empty( $_SERVER['HTTP_X_REQUESTED_WITH'] ) && 'xmlhttprequest' === strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REQUESTED_WITH'] ) ) ) ) {
+			echo esc_html( $result );
+			wp_die();
+		}
+
+		wp_safe_redirect( wp_get_referer() ?: home_url( '/thinkery/' ) );
+		exit;
 	}
 
 	/**
-	 * Load the template for /thinkery
+	 * Link Thinkery items to their saved source URL.
 	 *
-	 * @param  string $template The original template intended to load.
-	 * @return string The new template to be loaded.
+	 * @param string  $post_link Generated permalink.
+	 * @param WP_Post $post      Post object.
+	 * @return string
 	 */
-	public function template_override( $template ) {
-		if ( ! Thinkery::on_frontend() ) {
-			return $template;
-		}
-
-		if ( current_user_can( 'edit_posts' ) ) {
-			return apply_filters( 'thinkery_template_path', 'thinkery/things.php' );
-		}
-
-		return $template;
-	}
-
-	/**
-	 * Link thinkery posts to the remote site.
-	 *
-	 * @param string  $post_link The post's permalink.
-	 * @param WP_Post $post      The post in question.
-	 * @param bool    $leavename Whether to keep the post name.
-	 * @param bool    $sample    Is it a sample permalink.
-	 * @reeturn string The overriden post link.
-	 */
-	public function thinkery_post_link( $post_link, WP_Post $post, $leavename, $sample ) {
+	public function thinkery_post_link( $post_link, WP_Post $post ) {
 		if ( Thinkery_Things::CPT === $post->post_type ) {
 			return get_the_guid( $post );
 		}
 		return $post_link;
-	}
-
-	/**
-	 * Remove the Private: when sending a private feed.
-	 *
-	 * @param  string $title_format The title format for a private post title.
-	 * @return string The modified title format for a private post title.
-	 */
-	public function private_title_format( $title_format ) {
-		if ( Thinkery::on_frontend() ) {
-			return '%s';
-		}
-		return $title_format;
-	}
-
-	/**
-	 * Determine whether we are on the /thinkery/ page or a subpage.
-	 *
-	 * @return boolean Whether we are on a thinkery page URL.
-	 */
-	protected function is_thinkery_frontend() {
-		global $wp_query;
-
-		if ( isset( $wp_query ) && ! empty( $wp_query->query['thinkery_tag'] ) ) {
-			$wp_query->query['pagename'] = 'thinkery/' . $wp_query->query['thinkery_tag'];
-		}
-
-		if ( ! isset( $wp_query ) || ! isset( $wp_query->query['pagename'] ) ) {
-			return false;
-		}
-
-		$pagename_parts = explode( '/', trim( $wp_query->query['pagename'], '/' ) );
-		return count( $pagename_parts ) > 0 && 'thinkery' === $pagename_parts[0];
-	}
-
-	/**
-	 * Modify the main query for the /thinkery page
-	 *
-	 * @param  WP_Query $query The main query.
-	 * @return WP_Query The modified main query.
-	 */
-	public function thinkery_posts_query( $query ) {
-		global $wp_query;
-		if ( $wp_query !== $query || ! Thinkery::on_frontend() ) {
-			return $query;
-		}
-
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			return $query;
-		}
-
-		$page_id = get_query_var( 'thinkery_tag' );
-
-		$query->set( 'post_status', array( 'publish', 'private', 'draft' ) );
-		$query->set( 'post_type', array( Thinkery_Things::CPT ) );
-		$query->is_page = false;
-		$query->set( 'page', null );
-		$query->set( 'pagename', null );
-
-		$pagename_parts = explode( '/', trim( $wp_query->query['pagename'], '/' ) );
-		if ( intval( $page_id ) ) {
-			$query->set( 'page_id', $page_id );
-			$query->is_singular = true;
-		} elseif ( isset( $pagename_parts[1] ) ) {
-			$this->tag = $pagename_parts[1];
-			$query->set(
-				'tax_query', array(
-					array(
-						'taxonomy' => Thinkery_Things::TAG,
-						'field' => 'slug',
-						'terms' => $pagename_parts[1],
-					),
-				)
-			);
-			$query->is_singular = false;
-		} else {
-			$query->is_singular = false;
-		}
-
-		return $query;
 	}
 }

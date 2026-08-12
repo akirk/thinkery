@@ -24,6 +24,10 @@ var isTouchDevice = (function() {
 var isIPad = navigator.userAgent.match(/iPad/i) !== null;
 
 var Thinkery = (function($) {
+	// Keep optional legacy UI helpers from blocking core list interactions.
+	if (typeof $.fn.highlight !== 'function') {
+		$.fn.highlight = function() { return this; };
+	}
 	var username, tag, subtag, data, originalData, ckeditor;
 	var showingArchived = location.search == '?archived';
 
@@ -136,6 +140,10 @@ var Thinkery = (function($) {
 
 	var lastTag = false;
 	var loadTag = function(_tag, _subtag, initialLoad, nonEmpty) {
+		if (Thinkery.appUrl) {
+			location.href = Thinkery.appUrl + (_tag ? encodeURIComponent(_tag) + '/' : '');
+			return false;
+		}
 		if (typeof initialLoad == "undefined") initialLoad = false;
 		if (typeof _subtag == "undefined") _subtag = false;
 		if (!Thinkery.mainListUrl) return false;
@@ -279,12 +287,7 @@ var Thinkery = (function($) {
 
 	/* Check if more things can be loaded */
 	var checkMore = function() {
-		var l = $('section#things li:not(.no-thing)').length;
-		var s = $('#searchadd');
-		var num = parseInt($('#menu li.active > a>.num').eq(0).text(), 10);
-		if (isNaN(num)) num = 0;
-
-		if (!l || l >= num || (s.length !== 0 && s.val() !== '')) {
+		if (Thinkery.currentPage >= Thinkery.maxPage) {
 			$('.loadmore').addClass('inactive').find('a').text('');
 			return false;
 		}
@@ -296,18 +299,23 @@ var Thinkery = (function($) {
 	/* init Lazy Loading */
 	var registerLazyLoad = function(initLoad) {
 		if (typeof initLoad == 'undefined') initLoad = false;
+		console.log('[Thinkery] Registering endless scroll', {
+			currentPage: Thinkery.currentPage,
+			maxPage: Thinkery.maxPage
+		});
 
 		//page init
 		$('section#things').data('page', 0);
 		checkMore();
 
-		$(window).unbind('scroll').bind('scroll', function() {
-			if ($(window).scrollTop() != $(document).height() - $(window).height()) return;
-
-			setTimeout(function() {
-				if ($(window).scrollTop() != $(document).height() - $(window).height()) return;
-				loadThings(initLoad);
-			}, 300);
+		$('section#things').off('scroll.thinkery').on('scroll.thinkery', function() {
+			if (this.scrollTop + this.clientHeight < this.scrollHeight - 50) return;
+			console.log('[Thinkery] Reached list scroll threshold', {
+				scrollTop: this.scrollTop,
+				clientHeight: this.clientHeight,
+				scrollHeight: this.scrollHeight
+			});
+			loadThings(initLoad);
 		});
 
 		$('.loadmore a').unbind('click').on('click', function(e) {
@@ -318,60 +326,42 @@ var Thinkery = (function($) {
 
 	/* load more things */
 	var loadThings = function(noargs) {
-		if (!checkMore()) return;
-		var _data;
+		if ($('section#things').hasClass('loading') || !checkMore()) {
+			console.log('[Thinkery] Skipping next page', {
+				loading: $('section#things').hasClass('loading'),
+				currentPage: Thinkery.currentPage,
+				maxPage: Thinkery.maxPage
+			});
+			return;
+		}
+		console.log('[Thinkery] Loading next page', Thinkery.currentPage + 1);
 
-		//show loader, increment page count
+		// Show the loader. The page advances only after a successful response.
 		$('section#things, .loadmore').addClass('loading');
-		$('section#things').data('page', parseInt($('section#things').data('page'), 10) + 1);
-
-		if (typeof noargs !== 'undefined' && noargs) {
-			_data = {
-				'page': 0
-			};
-		} else {
-			var tagli = $('#menu ul li.active');
-			var tag = tagli.attr('data-tag');
-			var subtag = tagli.attr('data-subtag');
-			var page = $('section#things').data('page');
-
-			_data = {
-				'page': page
-			};
-			if (typeof tag !== 'undefined' && tag !== '') {
-				_data.tag = tag;
-			}
-			if (typeof subtag !== 'undefined' && subtag !== '') {
-				_data.subtag = subtag;
-			}
-			if (showingArchived) {
-				_data.archived = true;
-			}
-			if ($('#search h4 a').text() !== "") {
-				_data.username = $('#search h4 a').text();
-			}
-		}
-		var url, _type = "get";
-		if (getPref("currentQuery")) {
-			url = '/search.php';
-			_type = "post";
-		} else if (typeof Thinkery.mainListUrl == "undefined") {
-			url = '/mainlist.php';
-		} else {
-			url = Thinkery.mainListUrl;
-		}
 		$.ajax({
-			url: url,
+			url: Thinkery.mainListUrl,
 			dataType: 'json',
-			data: _data,
-			type: _type,
+			type: 'post',
+			data: {
+				action: 'thinkery_load_next_page',
+				query_vars: Thinkery.queryVars,
+				qv_sign: Thinkery.qvSign,
+				page: Thinkery.currentPage
+			},
 			success: function(r) {
-				if (r === '') {
+				console.log('[Thinkery] Next page response', r);
+				if (!r.success || !r.data || !r.data.things.length) {
 					$('.loadmore').addClass('inactive').find('a').text('');
 				} else {
-					updateData(r);
+					Thinkery.currentPage = r.data.current_page;
+					Thinkery.maxPage = r.data.max_page;
+					updateData(r.data.things);
 					retrieveThings();
 				}
+				$('section#things, .loadmore').removeClass('loading');
+			},
+			error: function() {
+				console.log('[Thinkery] Next page request failed', arguments);
 				$('section#things, .loadmore').removeClass('loading');
 			}
 		});
@@ -1151,28 +1141,7 @@ var Thinkery = (function($) {
 			}
 			retrieveThings();
 			updateList();
-
-			$(document).on("click", "nav#menu ul li a", function(e) {
-				if (!Thinkery.mainListUrl) return true;
-				var li = $(e.target).closest("li");
-				if (li.closest("nav#filter").length) return true;
-
-				var _tag = li.data("tag");
-
-				if (!li.data("all") && (typeof _tag == "undefined" || !_tag)) {
-					if (!tag) return true;
-					location.href = "/" + username + "/" + tag + (e.target.search == "?archived" ? "?archived" : "");
-					return false;
-				}
-
-				if (li.hasClass("smart")) _tag = "smart:" + _tag;
-				if (li.data("subtag")) {
-					loadTag(_tag, li.data("subtag"));
-				} else {
-					loadTag(_tag);
-				}
-				return false;
-			});
+			registerLazyLoad();
 
 			$(document).on("click", "button.ir", function(e) {
 				var t = $(e.target);
@@ -1247,19 +1216,6 @@ var Thinkery = (function($) {
 				return false;
 			});
 
-			$(document).on("click", "a[data-tag]", function(e) {
-				if (!Thinkery.mainListUrl) return true;
-				var _tag = $(e.target).data("tag");
-				if (typeof _tag == "undefined" || !_tag) return true;
-				var _subtag = $(e.target).data("subtag");
-				if (typeof _subtag != "undefined" || !_subtag) {
-					loadTag(_tag, _subtag);
-				} else {
-					loadTag(_tag);
-				}
-				return false;
-			});
-
 			$(document).on("click", "nav#menu .moretags a", function(e) {
 				var $this = $(this);
 				var expanded = !$this.hasClass('expanded');
@@ -1289,6 +1245,10 @@ var Thinkery = (function($) {
 			$(document).on("click", "ul.things li", function(e) {
 				var lis = $(this).closest("section").find("li");
 				var index = lis.index(this);
+				console.log('[Thinkery] Thing clicked', {
+					index: index,
+					thing: data && data[index]
+				});
 				if (e.shiftKey) {
 					var i = lis.index("li.active");
 					var j = index;
@@ -1872,6 +1832,25 @@ var Thinkery = (function($) {
 })( jQuery );
 
 jQuery( function( $) {
+	console.log('[Thinkery] DOM ready', {
+		hasInitialState: !!window.wpThinkeryInitialState,
+		hasJQuery: typeof jQuery !== 'undefined'
+	});
+	if (window.wpThinkeryInitialState) {
+		Thinkery.mainListUrl = window.wpThinkeryInitialState.ajaxUrl;
+		Thinkery.appUrl = window.wpThinkeryInitialState.appUrl;
+		Thinkery.queryVars = window.wpThinkeryInitialState.queryVars;
+		Thinkery.qvSign = window.wpThinkeryInitialState.qvSign;
+		Thinkery.currentPage = window.wpThinkeryInitialState.currentPage;
+		Thinkery.maxPage = window.wpThinkeryInitialState.maxPage;
+		console.log('[Thinkery] Initializing list', {
+			things: window.wpThinkeryInitialState.things.length,
+			currentPage: Thinkery.currentPage,
+			maxPage: Thinkery.maxPage
+		});
+		Thinkery.load(window.wpThinkeryInitialState.things, window.wpThinkeryInitialState.tags);
+	}
+
 
 	// Show/Hide Tags in sidebar and save the state in a cookie
 	var favoriteTags = $("#favoriteTags");

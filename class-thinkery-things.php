@@ -109,7 +109,8 @@ class Thinkery_Things {
 				'show_ui'               => true,
 				'update_count_callback' => array( $this, '_update_post_term_count' ),
 				'query_var'             => true,
-				'rewrite'               => array( 'slug' => 'thinkery' ),
+				// WpApp owns /thinkery/{tag}; avoid a competing taxonomy rewrite.
+				'rewrite'               => false,
 			)
 		);
 	}
