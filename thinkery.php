@@ -3,7 +3,7 @@
  * Plugin Name: Thinkery
  * Plugin author: Alex Kirk
  * Plugin URI: https://github.com/akirk/thinkery
- * Version: 0.1
+ * Version: 0.1+07284620385a
  *
  * Description: The new home for thinkery.me
  *
