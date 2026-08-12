@@ -34,6 +34,20 @@ class Thinkery {
 	public $frontend;
 
 	/**
+	 * A reference to the Thinkery_Importer object.
+	 *
+	 * @var Thinkery_Importer
+	 */
+	public $importer;
+
+	/**
+	 * A reference to the Thinkery_Rest object.
+	 *
+	 * @var Thinkery_Rest
+	 */
+	public $rest;
+
+	/**
 	 * A reference to the Thinkery_Things object.
 	 *
 	 * @var Thinkery_Things
