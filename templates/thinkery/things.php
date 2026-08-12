@@ -35,37 +35,29 @@ $tags = get_terms(
 	)
 );
 $json_tags = array();
+
+$first_post = false;
+foreach ( $things->posts as $post ) {
+	if ( ! $first_post ) {
+		$first_post = $post;
+	}
+	$json_things[] = Thinkery_Frontend::serialize_thing( $post );
+}
+wp_reset_postdata();
+
 include __DIR__ . '/header.php'; ?>
-<section id="things">
+<section id="things" style="overflow-y: auto;">
 	<form action="/js/bulk.php" name="bulk" method="post">
 		<ul class="things">
 		<?php
 
-		$first_post = false;
-		if ( ! $things->have_posts() ) {
+		if ( empty( $json_things ) ) {
 			include __DIR__ . '/list/no-thing.php';
 		}
-		while ( $things->have_posts() ) {
-			$things->the_post();
-			if ( ! $first_post ) {
-				$first_post = $post;
-			}
+		foreach ( $things->posts as $post ) {
+			$GLOBALS['post'] = $post;
+			setup_postdata( $post );
 			include __DIR__ . '/list/thing.php';
-			$json_thing = array(
-				'_id'    => get_the_ID(),
-				'title'  => get_the_title(),
-				'date'  => get_the_time( 'Y,m,d,H,i,s' ),
-				'pinned' => get_post_meta( get_the_ID(), 'pinned' ),
-				'tags'   => get_the_term_list( get_the_ID(), Thinkery_Things::TAG ),
-				'classNames'   => array(),
-				'html'   => get_the_content(),
-				'url'   => get_the_permalink(),
-				'private' => 'publish' !== get_post_status(),
-			);
-			if ( ! $json_thing['tags'] ) {
-				$json_thing['tags'] = '';
-			}
-			$json_things[] = $json_thing;
 		}
 		?>
 		</ul>
@@ -74,6 +66,7 @@ include __DIR__ . '/header.php'; ?>
 <?php if ( $first_post instanceof WP_Post ) : ?>
 	<section id="flyout" class="show-thing">
 		<?php
+		$GLOBALS['post'] = $first_post;
 		setup_postdata( $first_post );
 		include __DIR__ . '/flyout.php';
 		?>
@@ -81,6 +74,19 @@ include __DIR__ . '/header.php'; ?>
 <?php endif; ?>
 
 <?php
-wp_add_inline_script( 'thinkery', 'Thinkery.load( ' . wp_json_encode( $json_things ) . ', ' . wp_json_encode( $json_tags ) . ' );' );
+$query_vars = wp_json_encode( Thinkery_Frontend::get_minimal_query_vars( $things_args ) );
+$initial_state = array(
+	'ajaxUrl'    => admin_url( 'admin-ajax.php' ),
+	'appUrl'     => home_url( '/thinkery/' ),
+	'queryVars'  => $query_vars,
+	'qvSign'     => sha1( wp_salt( 'nonce' ) . $query_vars ),
+	'currentPage' => 1,
+	'maxPage'    => (int) $things->max_num_pages,
+	'things'     => $json_things,
+	'tags'       => $json_tags,
+);
+?>
+<script>window.wpThinkeryInitialState = <?php echo wp_json_encode( $initial_state ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-encoded script data. ?>; console.log('[Thinkery] Page state emitted', window.wpThinkeryInitialState);</script>
+<?php
 include __DIR__ . '/footer.php';
 wp_reset_postdata();

@@ -35,6 +35,85 @@ class Thinkery_Frontend {
 		add_filter( 'post_type_link', array( $this, 'thinkery_post_link' ), 10, 4 );
 		add_action( 'init', array( $this, 'register_thinkery_sidebar' ) );
 		add_action( 'wp_ajax_thinkery_publish', array( $this, 'frontend_publish_post' ) );
+		add_action( 'wp_ajax_thinkery_load_next_page', array( $this, 'ajax_load_next_page' ) );
+	}
+
+	/**
+	 * Return the query arguments that may be reused for endless scrolling.
+	 *
+	 * @param array $query_vars Query arguments.
+	 * @return array
+	 */
+	public static function get_minimal_query_vars( array $query_vars ) {
+		$allowed = array( 'post_type', 'post_status', 'posts_per_page', 'order', 'orderby', 'tax_query', 's' );
+		return array_filter( array_intersect_key( $query_vars, array_flip( $allowed ) ) );
+	}
+
+	/**
+	 * Convert a Thing into the shape consumed by the legacy UI.
+	 *
+	 * @param WP_Post $post Thing post.
+	 * @return array
+	 */
+	public static function serialize_thing( WP_Post $post ) {
+		$thing_tags      = get_the_term_list( $post->ID, Thinkery_Things::TAG );
+		$thing_tag_names = wp_get_post_terms( $post->ID, Thinkery_Things::TAG, array( 'fields' => 'names' ) );
+		if ( is_wp_error( $thing_tags ) ) {
+			$thing_tags = '';
+		}
+		if ( is_wp_error( $thing_tag_names ) ) {
+			$thing_tag_names = array();
+		}
+
+		return array(
+			'_id'        => $post->ID,
+			'title'      => get_the_title( $post ),
+			'date'       => get_the_time( 'Y,m,d,H,i,s', $post ),
+			'pinned'     => (bool) get_post_meta( $post->ID, 'pinned', true ),
+			'tags'       => $thing_tags ? $thing_tags : '',
+			'textTags'   => implode( ' ', $thing_tag_names ),
+			'classNames' => array(),
+			'html'       => $post->post_content,
+			'note'       => $post->post_content,
+			'url'        => $post->guid,
+			'permalink'  => $post->guid,
+			'private'    => 'publish' !== $post->post_status,
+			'archived'   => 'trash' === $post->post_status,
+			'canEdit'    => current_user_can( 'edit_post', $post->ID ),
+		);
+	}
+
+	/**
+	 * Load another signed page of the current Things query.
+	 */
+	public function ajax_load_next_page() {
+		if ( ! isset( $_POST['query_vars'], $_POST['qv_sign'], $_POST['page'] ) ) {
+			wp_send_json_error( 'invalid-request', 400 );
+		}
+
+		$query_vars = wp_unslash( $_POST['query_vars'] );
+		$signature  = sanitize_text_field( wp_unslash( $_POST['qv_sign'] ) );
+		if ( ! hash_equals( sha1( wp_salt( 'nonce' ) . $query_vars ), $signature ) ) {
+			wp_send_json_error( 'invalid-signature', 403 );
+		}
+
+		$query_args = json_decode( $query_vars, true );
+		if ( ! is_array( $query_args ) ) {
+			wp_send_json_error( 'invalid-query', 400 );
+		}
+
+		$query_args['paged'] = absint( $_POST['page'] ) + 1;
+		$query               = new WP_Query( $query_args );
+		$things              = array_map( array( __CLASS__, 'serialize_thing' ), $query->posts );
+		wp_reset_postdata();
+
+		wp_send_json_success(
+			array(
+				'things'       => $things,
+				'current_page' => $query_args['paged'],
+				'max_page'     => (int) $query->max_num_pages,
+			)
+		);
 	}
 
 	/**

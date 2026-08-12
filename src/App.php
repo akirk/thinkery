@@ -40,8 +40,21 @@ class App extends BaseApp {
 			file_exists( $style_file ) ? (string) filemtime( $style_file ) : THINKERY_VERSION,
 			'thinkery'
 		);
-
-		add_action( 'wp_app_before_render', array( $this, 'enqueue_assets' ), 10, 2 );
+		$script_file = dirname( __DIR__ ) . '/thinkery.js';
+		wp_enqueue_script( 'jquery' );
+		wp_app_enqueue_script( 'jquery.cookie', plugins_url( 'js/jquery.cookie.js', $plugin_file ), array(), '1.0', true, 'thinkery' );
+		wp_app_enqueue_script( 'jquery.highlight', plugins_url( 'js/jquery.highlight.js', $plugin_file ), array(), '1.0', true, 'thinkery' );
+		wp_app_enqueue_script( 'jquery.ui-1.10.0.custom', plugins_url( 'js/jquery.ui-1.10.0.custom.js', $plugin_file ), array(), '1.10.0', true, 'thinkery' );
+		wp_app_enqueue_script( 'jquery.tiptip', plugins_url( 'js/jquery.tiptip.js', $plugin_file ), array(), '1.0', true, 'thinkery' );
+		wp_app_enqueue_script( 'jquery.thinkeryAutocompleter', plugins_url( 'js/jquery.thinkeryAutocompleter.js', $plugin_file ), array(), '1.0', true, 'thinkery' );
+		wp_app_enqueue_script(
+			'thinkery',
+			plugins_url( 'thinkery.js', $plugin_file ),
+			array(),
+			file_exists( $script_file ) ? (string) filemtime( $script_file ) : THINKERY_VERSION,
+			true,
+			'thinkery'
+		);
 	}
 
 	/**
@@ -74,37 +87,4 @@ class App extends BaseApp {
 		$this->app->add_menu_item( 'import', __( 'Import', 'thinkery' ), admin_url( 'admin.php?import=thinkery' ) );
 	}
 
-	/**
-	 * Load the legacy UI assets only when this app renders.
-	 *
-	 * @return void
-	 */
-	public function enqueue_assets(): void {
-		if ( ! $this->app->get_router()->is_app_request() ) {
-			return;
-		}
-
-		$plugin_file = dirname( __DIR__ ) . '/thinkery.php';
-		wp_enqueue_script( 'jquery.cookie', plugins_url( 'js/jquery.cookie.js', $plugin_file ), array( 'jquery' ), '1.0', true );
-		wp_enqueue_script( 'jquery.highlight', plugins_url( 'js/jquery.highlight.js', $plugin_file ), array( 'jquery' ), '1.0', true );
-		wp_enqueue_script( 'jquery.ui-1.10.0.custom', plugins_url( 'js/jquery.ui-1.10.0.custom.js', $plugin_file ), array( 'jquery' ), '1.10.0', true );
-		wp_enqueue_script( 'jquery.tiptip', plugins_url( 'js/jquery.tiptip.js', $plugin_file ), array( 'jquery' ), '1.0', true );
-		wp_enqueue_script( 'jquery.thinkeryAutocompleter', plugins_url( 'js/jquery.thinkeryAutocompleter.js', $plugin_file ), array( 'jquery' ), '1.0', true );
-		wp_enqueue_script(
-			'thinkery',
-			plugins_url( 'thinkery.js', $plugin_file ),
-			array( 'jquery', 'jquery.cookie', 'jquery.highlight', 'jquery.tiptip', 'jquery.ui-1.10.0.custom', 'jquery.thinkeryAutocompleter' ),
-			'1.0',
-			true
-		);
-		wp_localize_script(
-			'thinkery',
-			'wp_thinkery',
-			array(
-				'ajax_url'    => admin_url( 'admin-ajax.php' ),
-				'spinner_url' => admin_url( 'images/wpspin_light.gif' ),
-				'text_undo'   => __( 'Undo' ),
-			)
-		);
-	}
 }
