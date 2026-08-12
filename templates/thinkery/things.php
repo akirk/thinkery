@@ -6,14 +6,25 @@
  */
 
 $thinkery = Thinkery::get_instance();
+$thinkery_tag = sanitize_title( (string) get_query_var( 'tag' ) );
 $json_things = array();
-$json_tags = array();
-$things = new WP_Query(
-	array(
+$things_args = array(
 		'post_type'   => Thinkery_Things::CPT,
 		'post_status' => array( 'publish', 'private', 'trash' ),
-	)
 );
+if ( isset( $_GET['s'] ) && is_string( $_GET['s'] ) ) {
+	$things_args['s'] = sanitize_text_field( wp_unslash( $_GET['s'] ) );
+}
+if ( $thinkery_tag ) {
+	$things_args['tax_query'] = array(
+		array(
+			'taxonomy' => Thinkery_Things::TAG,
+			'field'    => 'slug',
+			'terms'    => $thinkery_tag,
+		),
+	);
+}
+$things = new WP_Query( $things_args );
 
 $tags = get_terms(
 	array(
@@ -30,14 +41,11 @@ include __DIR__ . '/header.php'; ?>
 		<?php
 
 		$first_post = false;
-		if ( ! have_posts() ) {
+		if ( ! $things->have_posts() ) {
 			include __DIR__ . '/list/no-thing.php';
-			$first_post = array(
-				'post_title' => '',
-			);
 		}
-		while ( have_posts() ) {
-			the_post();
+		while ( $things->have_posts() ) {
+			$things->the_post();
 			if ( ! $first_post ) {
 				$first_post = $post;
 			}
@@ -62,12 +70,16 @@ include __DIR__ . '/header.php'; ?>
 		</ul>
 	</form>
 </section>
-<section id="flyout" class="show-thing"><?php
-	setup_postdata( $first_post );
-	include __DIR__ . "/flyout.php";
-?>
-</section>
+<?php if ( $first_post instanceof WP_Post ) : ?>
+	<section id="flyout" class="show-thing">
+		<?php
+		setup_postdata( $first_post );
+		include __DIR__ . '/flyout.php';
+		?>
+	</section>
+<?php endif; ?>
 
 <?php
 wp_add_inline_script( 'thinkery', 'Thinkery.load( ' . wp_json_encode( $json_things ) . ', ' . wp_json_encode( $json_tags ) . ' );' );
 include __DIR__ . '/footer.php';
+wp_reset_postdata();

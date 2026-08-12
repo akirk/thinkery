@@ -1,6 +1,6 @@
 <div id="search">
 	<div id="search-input">
-		<form action="<?php echo isset( $_REQUEST['search'] ) && is_string( $_REQUEST['search'] ) ? '/thinkery/add' : '/thinkery/'; ?>" method="<?php echo isset( $_REQUEST['search'] ) && is_string( $_REQUEST['search'] ) ? 'post' : 'get'; ?>">
+		<form action="<?php echo esc_url( home_url( isset( $_REQUEST['search'] ) && is_string( $_REQUEST['search'] ) ? '/thinkery/add' : '/thinkery/' ) ); ?>" method="<?php echo isset( $_REQUEST['search'] ) && is_string( $_REQUEST['search'] ) ? 'post' : 'get'; ?>">
 			<input type="hidden" name="tag" id="currentTag" value="<?php
 			if ( isset( $_GET['tag'] ) ) {
 				echo htmlspecialchars( $_GET['tag'] );

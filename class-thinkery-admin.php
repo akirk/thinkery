@@ -109,7 +109,7 @@ class Thinkery_Admin {
 			<?php
 		}
 
-		include apply_filters( 'thinkery_template_path', 'admin/settings.php' );
+		include __DIR__ . '/templates/admin/settings.php';
 	}
 
 	/**
@@ -155,7 +155,7 @@ class Thinkery_Admin {
 			$url = $_GET['url'];
 		}
 
-		include apply_filters( 'thinkery_template_path', 'admin/save-url.php' );
+		include __DIR__ . '/templates/admin/save-url.php';
 	}
 
 	/**

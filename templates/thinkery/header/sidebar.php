@@ -1,25 +1,15 @@
 <?php
 $styles = array();
-global $wp_query;
-$thinkery_current_tag = $wp_query->query['thinkery_tag'];
+$thinkery_current_tag = sanitize_title( (string) get_query_var( 'tag' ) );
+$param = array();
 
 function displayTag( $tag, $param ) {
 	$class = array();
 	$subtags = array();
 
 	global $thinkery_current_tag;
-	if ( $thinkery_current_tag == $tag->name ) {
-		if ( $tag->name && substr( $tag->name, 0, 1 ) != ':' ) {
-			$subtags = $tag->name->subtags;
-			if ( ! empty( $subtags ) ) {
-				$class[] = 'has-subtags';
-			}
-			if ( ! isset( $param['selectedSubTag'] ) ) {
-				$class[] = 'active';
-			}
-		} else {
-			$class[] = 'active';
-		}
+	if ( $thinkery_current_tag === $tag->slug ) {
+		$class[] = 'active';
 	}
 
 	?><li
@@ -51,7 +41,7 @@ function displayTag( $tag, $param ) {
 	}
 	?>
 	>
-	<a href="/thinkery/<?php echo $tag->slug; ?>" title="<?php printf( _n( '%s thing', '%s things', $tag->count, 'thinkery' ), $tag->count ); ?>">
+	<a href="<?php echo esc_url( home_url( '/thinkery/' . $tag->slug . '/' ) ); ?>" title="<?php printf( esc_attr( _n( '%s thing', '%s things', $tag->count, 'thinkery' ) ), $tag->count ); ?>">
 	<?php
 
 	if ( $tag->name === false ) {
@@ -122,7 +112,7 @@ function displayTag( $tag, $param ) {
 	<div class="create-new-tag"><div class="grey bold fll">+</div> Drop for new tag</div>
 	<ul class="tags all">
 		<li class="<?php if ( ! $thinkery_current_tag ) echo 'active'; ?>" data-all="true">
-			<a href="/thinkery/" title="All">All <small class="num"></small></a>
+			<a href="<?php echo esc_url( home_url( '/thinkery/' ) ); ?>" title="All">All <small class="num"></small></a>
 		</li>
 	</ul>
 	<?php
@@ -162,7 +152,7 @@ function displayTag( $tag, $param ) {
 		// }
 	?>
 </ul>
-	<?php if ( $display_user->tags->lastTotal > $limit ) : ?>
+	<?php if ( false ) : // Legacy remote-tag pagination is not used by the WordPress-backed app. ?>
 		<div class="moretags
 		<?php
 		if ( isset( $_GET['full'] ) ) {
@@ -186,7 +176,7 @@ function displayTag( $tag, $param ) {
 						if ( isset( $_GET['tag'] ) ) {
 							echo htmlspecialchars( $_GET['tag'] );
 						} else {
-							echo $display_user->getOverviewUrl();
+							echo esc_url( home_url( '/thinkery/' ) );
 						}
 						}
 						?>

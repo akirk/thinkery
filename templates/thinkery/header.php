@@ -6,19 +6,20 @@
  */
 
 ?><!DOCTYPE html>
-<html <?php language_attributes(); ?> class="no-js no-svg">
+<html <?php wp_app_language_attributes(); ?> class="no-js no-svg">
 <head>
 <meta charset="<?php bloginfo( 'charset' ); ?>">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>thinkery</title>
-<?php wp_head(); ?>
+<title><?php echo wp_app_title( __( 'Thinkery', 'thinkery' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped by wp_app_title(). ?></title>
+<?php wp_app_head(); ?>
 </head>
 
-<body <?php body_class(); ?>>
+<body class="thinkery-page">
+	<?php wp_app_body_open(); ?>
 	<div id="container">
 		<header>
 			<div id="logo">
-				<a href="/thinkery/" class="ir">thinkery.me</a>
+				<a href="<?php echo esc_url( home_url( '/thinkery/' ) ); ?>" class="ir">thinkery.me</a>
 			</div>
 			<?php include __DIR__ . '/header/search.php'; ?>
 			<?php include __DIR__ . '/header/bulkcontrols.php'; ?>
@@ -27,4 +28,3 @@
 		<div id="main">
 			<?php
 			include __DIR__ . '/header/sidebar.php';
-
