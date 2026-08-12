@@ -71,6 +71,7 @@ class App extends BaseApp {
 	 */
 	protected function setup_menu(): void {
 		$this->app->add_menu_item( 'all', __( 'All Things', 'thinkery' ), home_url( '/thinkery/' ) );
+		$this->app->add_menu_item( 'import', __( 'Import', 'thinkery' ), admin_url( 'admin.php?import=thinkery' ) );
 	}
 
 	/**

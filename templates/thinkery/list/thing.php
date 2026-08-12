@@ -1,7 +1,7 @@
 <?php
 $classes = array( 'thing-list-item' );
 
-if ( $active ) {
+if ( ! empty( $active ) ) {
 	$classes[] = 'active';
 }
 $classes[] = 'canEdit';

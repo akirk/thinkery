@@ -37,7 +37,6 @@ class Thinkery_Admin {
 	private function register_hooks() {
 		add_action( 'admin_menu', array( $this, 'register_admin_menu' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
-		add_action( 'admin_bar_menu', array( $this, 'admin_bar_thinkery_menu' ), 39 );
 		add_action( 'tool_box', array( $this, 'toolbox_bookmarklets' ) );
 	}
 
@@ -157,28 +156,6 @@ class Thinkery_Admin {
 
 		include __DIR__ . '/templates/admin/save-url.php';
 	}
-
-	/**
-	 * Add a Thinkery menu to the admin bar
-	 *
-	 * @param  WP_Admin_Bar $wp_menu The admin bar to modify.
-	 */
-	public function admin_bar_thinkery_menu( WP_Admin_Bar $wp_menu ) {
-		$thinkery_url   = site_url( '/thinkery/' );
-		$thinkery_title = 'Thinkery';
-
-		if ( current_user_can( 'administrator' ) ) {
-			$wp_menu->add_node(
-				array(
-					'id'     => 'thinkery',
-					'parent' => '',
-					'title'  => '<span class="ab-icon thinkery"></span> ' . esc_html( $thinkery_title ),
-					'href'   => $thinkery_url,
-				)
-			);
-		}
-	}
-
 
 	/**
 	 * Display the Bookmarklets at the Tools section of wp-admin

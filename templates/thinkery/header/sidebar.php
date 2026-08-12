@@ -1,6 +1,7 @@
 <?php
 $styles = array();
-$thinkery_current_tag = sanitize_title( (string) get_query_var( 'tag' ) );
+$route_params = isset( $wp_app_route['params'] ) && is_array( $wp_app_route['params'] ) ? $wp_app_route['params'] : array();
+$thinkery_current_tag = isset( $route_params['tag'] ) ? sanitize_title( (string) $route_params['tag'] ) : '';
 $param = array();
 
 function displayTag( $tag, $param ) {

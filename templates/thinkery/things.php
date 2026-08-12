@@ -6,11 +6,12 @@
  */
 
 $thinkery = Thinkery::get_instance();
-$thinkery_tag = sanitize_title( (string) get_query_var( 'tag' ) );
+$route_params = isset( $wp_app_route['params'] ) && is_array( $wp_app_route['params'] ) ? $wp_app_route['params'] : array();
+$thinkery_tag = isset( $route_params['tag'] ) ? sanitize_title( (string) $route_params['tag'] ) : '';
 $json_things = array();
 $things_args = array(
 		'post_type'   => Thinkery_Things::CPT,
-		'post_status' => array( 'publish', 'private', 'trash' ),
+		'post_status' => array( 'publish', 'private', 'draft', 'trash' ),
 );
 if ( isset( $_GET['s'] ) && is_string( $_GET['s'] ) ) {
 	$things_args['s'] = sanitize_text_field( wp_unslash( $_GET['s'] ) );
