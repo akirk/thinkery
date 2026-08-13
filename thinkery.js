@@ -31,6 +31,66 @@ var Thinkery = (function($) {
 	var username, tag, subtag, data, originalData, ckeditor;
 	var showingArchived = location.search == '?archived';
 
+	var initNoteEditor = function(edit) {
+		var textarea = $("textarea.note", edit);
+		var existing = edit.find(".thinkery-html-editor");
+		if (existing.length) {
+			existing.find(".thinkery-editor-content").html(textarea.val() || "");
+			return existing;
+		}
+
+		var editor = $('<div class="thinkery-html-editor"></div>');
+		var toolbar = $('<div class="thinkery-editor-toolbar" role="toolbar" aria-label="Formatting"></div>');
+		var content = $('<div class="thinkery-editor-content" contenteditable="true" role="textbox" aria-multiline="true"></div>');
+		var buttons = [
+			["bold", "Bold", "B"], ["italic", "Italic", "I"],
+			["formatBlock", "Heading 2", "H2", "h2"],
+			["insertUnorderedList", "Bulleted list", "•"],
+			["insertOrderedList", "Numbered list", "1."],
+			["createLink", "Insert link", "↗"]
+		];
+
+		$.each(buttons, function(i, button) {
+			var control = $('<button type="button"></button>')
+				.addClass("editor-command-" + button[0].toLowerCase())
+				.attr({"title": button[1], "aria-label": button[1]})
+				.text(button[2]);
+			control.on("mousedown", function(event) {
+				event.preventDefault();
+				var value = button[3] || null;
+				if (button[0] === "createLink") {
+					value = window.prompt("Link URL:", "https://");
+					if (!value) return;
+				}
+				document.execCommand(button[0], false, value);
+				content.trigger("input").focus();
+			});
+			toolbar.append(control);
+		});
+
+		var sourceToggle = $('<button type="button" class="source-toggle" title="Edit HTML source" aria-label="Edit HTML source">HTML</button>');
+		sourceToggle.on("click", function() {
+			var sourceMode = editor.toggleClass("source-mode").hasClass("source-mode");
+			if (sourceMode) {
+				textarea.val(content.html()).show().focus();
+			} else {
+				content.html(textarea.val()).show().focus();
+				textarea.hide();
+			}
+		});
+		toolbar.append(sourceToggle);
+
+		content.html(textarea.val() || "").on("input blur", function() {
+			textarea.val(content.html());
+		});
+		textarea.on("input", function() {
+			if (editor.hasClass("source-mode")) content.html(textarea.val());
+		});
+
+		textarea.hide().before(editor.append(toolbar, content));
+		return editor;
+	};
+
 	if (typeof jQuery.prompt != 'undefined') jQuery.prompt.setDefaults({
 		persistent: false,
 		opacity: 0.7,
@@ -296,6 +356,14 @@ var Thinkery = (function($) {
 		return true;
 	};
 
+	var fillThingsViewport = function(initLoad) {
+		setTimeout(function() {
+			var things = $("section#things")[0];
+			if (!things || $(things).hasClass("loading") || !checkMore()) return;
+			if (things.scrollHeight <= things.clientHeight + 80) loadThings(initLoad);
+		}, 0);
+	};
+
 	/* init Lazy Loading */
 	var registerLazyLoad = function(initLoad) {
 		if (typeof initLoad == 'undefined') initLoad = false;
@@ -317,11 +385,15 @@ var Thinkery = (function($) {
 			});
 			loadThings(initLoad);
 		});
+		$(window).off('things-list-updated.autofill').on('things-list-updated.autofill', function() {
+			fillThingsViewport(initLoad);
+		});
 
 		$('.loadmore a').unbind('click').on('click', function(e) {
 			e.preventDefault();
 			loadThings(initLoad);
 		});
+		fillThingsViewport(initLoad);
 	};
 
 	/* load more things */
@@ -351,6 +423,7 @@ var Thinkery = (function($) {
 			success: function(r) {
 				console.log('[Thinkery] Next page response', r);
 				if (!r.success || !r.data || !r.data.things.length) {
+					Thinkery.currentPage = Thinkery.maxPage;
 					$('.loadmore').addClass('inactive').find('a').text('');
 				} else {
 					Thinkery.currentPage = r.data.current_page;
@@ -359,6 +432,7 @@ var Thinkery = (function($) {
 					retrieveThings();
 				}
 				$('section#things, .loadmore').removeClass('loading');
+				fillThingsViewport(noargs);
 			},
 			error: function() {
 				console.log('[Thinkery] Next page request failed', arguments);
@@ -404,7 +478,20 @@ var Thinkery = (function($) {
 	};
 
 	var getPrivacyIcon = function(tmp) {
-		return '<span class="icn grey ' + getPrivacyClass(tmp) + ' tip ' + (tmp.canEdit ? 'canEdit' : '') + ' title="' + getPrivacyTitle(tmp) + '"></span>';
+		return '<span class="icn grey ' + getPrivacyClass(tmp) + ' tip ' + (tmp.canEdit ? 'canEdit' : '') + '" title="' + getPrivacyTitle(tmp) + '"></span>';
+	};
+
+	var updateThing = function(id, operation, extra, callback) {
+		var request = $.extend({
+			action: "thinkery_update_thing",
+			nonce: Thinkery.updateNonce,
+			id: id,
+			operation: operation
+		}, extra || {});
+		$.post(Thinkery.mainListUrl, request, function(response) {
+			if (!response || !response.success || !response.data) return;
+			if (typeof callback === "function") callback(response.data);
+		});
 	};
 
 	var getPrivacyTitle = function(tmp, html) {
@@ -448,6 +535,10 @@ var Thinkery = (function($) {
 		if (typeof autosave == "undefined") autosave = false;
 		if (flyoutAutosave) clearInterval(flyoutAutosave);
 
+		var noteEditor = $("section#flyout .thinkery-html-editor");
+		if (noteEditor.length && !noteEditor.hasClass("source-mode")) {
+			$("section#flyout textarea.note").val(noteEditor.find(".thinkery-editor-content").html());
+		}
 		if (ckeditor) {
 			ckeditor.updateElement();
 		}
@@ -541,7 +632,7 @@ var Thinkery = (function($) {
 				listItem.addClass(tmp.classNames[o]);
 			}
 			listItem.addClass("thing-list-item");
-			$("article", listItem).html(tmp.title + ((typeof tmp.thinking != "undefined" && tmp.thinking) ? '<img src="/img/loading.gif" class="loader" /> <span class="smaller grey">thinking...</span>' : "")).highlight(getPref("currentQuery"));
+			$("article", listItem).html(escapeHtml(tmp.title) + ((typeof tmp.thinking != "undefined" && tmp.thinking) ? '<img src="/img/loading.gif" class="loader" /> <span class="smaller grey">thinking...</span>' : "")).highlight(getPref("currentQuery"));
 			var tags = tmp.tags;
 			if (getPref("underscoreToSpaces")) tags = tags.replace(/>(.*)</g, function(t) {
 				return t.replace(/_/g, " ");
@@ -589,7 +680,7 @@ var Thinkery = (function($) {
 			listItem += '<div class="privacy"' + ((!tmp.shared || !tmp.shared.length) && tmp["private"] ? ' style="display: none"' : '') + '>' + privacyIcon + "</div>";
 			listItem += '<input type="checkbox" name="bulk[]" value="' + tmp._id + '" class="bulk" ' + (typeof tmp.checked != "undefined" && tmp.checked ? ' checked="checked"' : '') + (tmp.canEdit ? '' : ' disabled="disabled"') + ' />';
 			listItem += '<input type="checkbox" class="todo" ' + (typeof tmp.todoStatus != "undefined" && tmp.todoStatus ? ' checked="checked"' : '') + ' />';
-			listItem += '<article>' + tmp.title + ((typeof tmp.thinking != "undefined" && tmp.thinking) ? '<div class="loader"></div> <span class="smaller grey">thinking...</span>' : "") + "</article>";
+			listItem += '<article>' + escapeHtml(tmp.title) + ((typeof tmp.thinking != "undefined" && tmp.thinking) ? '<div class="loader"></div> <span class="smaller grey">thinking...</span>' : "") + "</article>";
 			actions = pinActions = "";
 			actions += privacyIcon;
 
@@ -685,11 +776,11 @@ var Thinkery = (function($) {
 		if (showEdit) $("section#flyout").removeClass("show-thing"); else $("section#flyout").addClass("show-thing");
 		var showIt = function() {
 			if (tmp.url) {
-				$("h1.linked a", content).html(tmp.title).attr("href", tmp.url).highlight(getPref("currentQuery"));
+				$("h1.linked a", content).text(tmp.title).attr("href", tmp.url).highlight(getPref("currentQuery"));
 				$("h1.linked", content).show();
 				$("h1.unlinked", content).hide();
 			} else {
-				$("h1.unlinked", content).html(tmp.title).show().highlight(getPref("currentQuery"));
+				$("h1.unlinked", content).text(tmp.title).show().highlight(getPref("currentQuery"));
 				$("h1.linked", content).hide();
 			}
 			var html = tmp.html;
@@ -712,7 +803,7 @@ var Thinkery = (function($) {
 			$("input.tags", edit).val(tmp.textTags + " ");
 			$("input.id", edit).val(tmp._id);
 
-			var n;
+			var n = "";
 			if (tmp.note && tmp.html) {
 				n = tmp.note + "<br/><br/>" + tmp.html;
 			} else if (tmp.note) {
@@ -732,7 +823,7 @@ var Thinkery = (function($) {
 			updateTimeLeft();
 			var afterShow = function() {
 				if (showEdit) {
-					if (getPref("editor") == "ckeditor") {
+					if (getPref("editor") == "ckeditor" && typeof CKEDITOR !== "undefined") {
 						if (!ckeditor) {
 							CKEDITOR.replaceAll("note");
 						}
@@ -753,7 +844,7 @@ var Thinkery = (function($) {
 							} catch (e) {}
 						};
 
-					} else {
+					} else if (typeof $.fn.redactor === "function") {
 						var editor = $("textarea.note", edit).redactor({
 							autoresize: false,
 							fixed: true,
@@ -782,7 +873,14 @@ var Thinkery = (function($) {
 							d.height(Math.max(200, $(window).height() + document.body.scrollTop - p.top - 135));
 
 						};
-
+					} else {
+						var editor = initNoteEditor(edit);
+						var resizeEditor = function() {
+							var d = editor.find(".thinkery-editor-content");
+							var p = d.offset();
+							if (!p) return;
+							d.css("min-height", Math.max(200, $(window).height() + document.body.scrollTop - p.top - 135));
+						};
 					}
 
 					if (flyoutAutosave) clearInterval(flyoutAutosave);
@@ -1357,7 +1455,17 @@ var Thinkery = (function($) {
 
 			$(document).on("click", "section#flyout .content .icn.edit", function(e)  {
 				e.preventDefault();
-				$("ul.things li.active a.edit").click();
+				var index = $("ul.things li.active").index();
+				if (index < 0) {
+					var id = $("section#flyout .content.edit input.id").val();
+					for (var i = 0; i < data.length; i++) {
+						if (String(data[i]._id) === String(id)) {
+							index = i;
+							break;
+						}
+					}
+				}
+				if (index >= 0) updateFlyout(index, true);
 				return false;
 			});
 
@@ -1387,7 +1495,7 @@ var Thinkery = (function($) {
 				var newPrivate = !data[i]["private"];
 				var id = data[i]._id;
 				$("#tiptip_holder").hide();
-				$.post("/save.php", {id: id, "private": newPrivate ? "private" : "public" }, updatePrivacy);
+				updateThing(id, "privacy", {"private": newPrivate ? 1 : 0}, updatePrivacy);
 			});
 
 			$(document).on("click", "nav#sharing li", function(e) {
@@ -1452,7 +1560,23 @@ var Thinkery = (function($) {
 				return false;
 			});
 
-			$(document).on("click", "section#flyout a.delete, ul.things li a.delete, section#flyout a.archive, ul.things li a.archive", function() {
+			$(document).on("click", "section#flyout a.archive, ul.things li a.archive", function(e) {
+				e.preventDefault();
+				var i = $(this).closest("section#flyout").length ? $("ul.things li.active").index() : $(this).closest("li").index();
+				if (i < 0 || !data[i]) return false;
+				var wasArchived = data[i].archived;
+				if (!window.confirm((wasArchived ? "Unarchive: " : "Move to archive: ") + data[i].title + "?")) return false;
+				updateThing(data[i]._id, wasArchived ? "unarchive" : "archive", {}, function(updated) {
+					data[i] = updated;
+					if (!showingArchived && updated.archived) data.splice(i, 1);
+					updateList();
+					if (data.length) updateFlyout(Math.min(i, data.length - 1));
+					else $("section#flyout").addClass("no-thing");
+				});
+				return false;
+			});
+
+			$(document).on("click", "section#flyout a.delete, ul.things li a.delete", function() {
 				var question, buttons, del = $(this).hasClass("delete");
 				var lis = $(this).closest("section").find("li");
 				var i = $(this).closest("section#flyout").length ? $("ul.things li.active").index() : lis.index($(this).closest("li"));
@@ -1510,24 +1634,13 @@ var Thinkery = (function($) {
 			});
 
 			$(document).on("click", "section#flyout a.pin, section#things li a.pin", function() {
-				var i, l, k = $(this).closest("section#flyout").length ? $("section#things li.active").index() : $(this).closest("li").index();
-				if (data[k].pinned) { // unpin
-					for (i = 0, l = k; i < l; i++) {
-						if (!data[i].pinned) break;
-						data[i].pinned -= 1;
-					}
-
-					$.post("/save.php", {id: data[k]._id, pin: 0}, function(r) {
-						saveThingCallback(r);
-						resortThings();
-						updateList();
-						$(window).trigger('changePinned');
-					});
-
-				} else {
-					pin(k);
-				}
-
+				var k = $(this).closest("section#flyout").length ? $("section#things li.active").index() : $(this).closest("li").index();
+				if (k < 0 || !data[k]) return false;
+				updateThing(data[k]._id, "pin", {pinned: data[k].pinned ? 0 : 1}, function(updated) {
+					data[k] = updated;
+					resortThings();
+					updateList();
+				});
 				return false;
 			});
 
@@ -1839,6 +1952,7 @@ jQuery( function( $) {
 	if (window.wpThinkeryInitialState) {
 		Thinkery.mainListUrl = window.wpThinkeryInitialState.ajaxUrl;
 		Thinkery.appUrl = window.wpThinkeryInitialState.appUrl;
+		Thinkery.updateNonce = window.wpThinkeryInitialState.updateNonce;
 		Thinkery.queryVars = window.wpThinkeryInitialState.queryVars;
 		Thinkery.qvSign = window.wpThinkeryInitialState.qvSign;
 		Thinkery.currentPage = window.wpThinkeryInitialState.currentPage;
