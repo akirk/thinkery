@@ -36,6 +36,43 @@ class Thinkery_Frontend {
 		add_action( 'init', array( $this, 'register_thinkery_sidebar' ) );
 		add_action( 'wp_ajax_thinkery_publish', array( $this, 'frontend_publish_post' ) );
 		add_action( 'wp_ajax_thinkery_load_next_page', array( $this, 'ajax_load_next_page' ) );
+		add_action( 'wp_ajax_thinkery_update_thing', array( $this, 'ajax_update_thing' ) );
+	}
+
+	/**
+	 * Update a Thing from the app controls.
+	 */
+	public function ajax_update_thing() {
+		check_ajax_referer( 'thinkery_update_thing', 'nonce' );
+		$post_id = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
+		$post    = get_post( $post_id );
+		if ( ! $post || Thinkery_Things::CPT !== $post->post_type || ! current_user_can( 'edit_post', $post_id ) ) {
+			wp_send_json_error( 'invalid-thing', 403 );
+		}
+
+		$operation = isset( $_POST['operation'] ) ? sanitize_key( wp_unslash( $_POST['operation'] ) ) : '';
+		switch ( $operation ) {
+			case 'archive':
+				$result = wp_trash_post( $post_id );
+				break;
+			case 'unarchive':
+				$result = wp_untrash_post( $post_id );
+				break;
+			case 'privacy':
+				$result = wp_update_post( array( 'ID' => $post_id, 'post_status' => ! empty( $_POST['private'] ) ? 'private' : 'publish' ), true );
+				break;
+			case 'pin':
+				update_post_meta( $post_id, 'pinned', isset( $_POST['pinned'] ) ? absint( $_POST['pinned'] ) : 0 );
+				$result = $post_id;
+				break;
+			default:
+				wp_send_json_error( 'invalid-operation', 400 );
+		}
+
+		if ( ! $result || is_wp_error( $result ) ) {
+			wp_send_json_error( 'update-failed', 500 );
+		}
+		wp_send_json_success( self::serialize_thing( get_post( $post_id ) ) );
 	}
 
 	/**
@@ -65,16 +102,18 @@ class Thinkery_Frontend {
 			$thing_tag_names = array();
 		}
 
+		$title = html_entity_decode( wp_strip_all_tags( get_the_title( $post ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
+
 		return array(
 			'_id'        => $post->ID,
-			'title'      => get_the_title( $post ),
+			'title'      => $title,
 			'date'       => get_the_time( 'Y,m,d,H,i,s', $post ),
 			'pinned'     => (bool) get_post_meta( $post->ID, 'pinned', true ),
 			'tags'       => $thing_tags ? $thing_tags : '',
 			'textTags'   => implode( ' ', $thing_tag_names ),
 			'classNames' => array(),
 			'html'       => $post->post_content,
-			'note'       => $post->post_content,
+			'note'       => '',
 			'url'        => $post->guid,
 			'permalink'  => $post->guid,
 			'private'    => 'publish' !== $post->post_status,

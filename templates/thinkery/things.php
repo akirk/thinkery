@@ -76,14 +76,15 @@ include __DIR__ . '/header.php'; ?>
 <?php
 $query_vars = wp_json_encode( Thinkery_Frontend::get_minimal_query_vars( $things_args ) );
 $initial_state = array(
-	'ajaxUrl'    => admin_url( 'admin-ajax.php' ),
-	'appUrl'     => home_url( '/thinkery/' ),
-	'queryVars'  => $query_vars,
-	'qvSign'     => sha1( wp_salt( 'nonce' ) . $query_vars ),
+	'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
+	'appUrl'      => home_url( '/thinkery/' ),
+	'updateNonce' => wp_create_nonce( 'thinkery_update_thing' ),
+	'queryVars'   => $query_vars,
+	'qvSign'      => sha1( wp_salt( 'nonce' ) . $query_vars ),
 	'currentPage' => 1,
-	'maxPage'    => (int) $things->max_num_pages,
-	'things'     => $json_things,
-	'tags'       => $json_tags,
+	'maxPage'     => (int) $things->max_num_pages,
+	'things'      => $json_things,
+	'tags'        => $json_tags,
 );
 ?>
 <script>window.wpThinkeryInitialState = <?php echo wp_json_encode( $initial_state ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-encoded script data. ?>; console.log('[Thinkery] Page state emitted', window.wpThinkeryInitialState);</script>
